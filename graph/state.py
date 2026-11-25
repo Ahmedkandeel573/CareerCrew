@@ -30,6 +30,7 @@ class GraphState(TypedDict, total=False):
     draft: TailoredResume | None              # Writer
     critique: Critique | None                 # Critic
     interview: list[InterviewTurn] | None     # Interview Coach
+    interview_plan: list[dict[str, str]] | None  # Interview Coach
 
     # ---- Routing (owner: Supervisor) ----
     next_steps: list[str]            # where the graph goes next
