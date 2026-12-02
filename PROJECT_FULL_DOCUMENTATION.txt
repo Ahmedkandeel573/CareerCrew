@@ -1,0 +1,3123 @@
+================================================================================
+PROJECT ARCHITECTURE & FULL SOURCE CODE
+================================================================================
+
+PROJECT STRUCTURE
+
+./
+    .env.example
+    .gitattributes
+    .gitignore
+    CareerCrew — Multi-Agent Job Application Assistant (Project Spec).docx
+    PROJECT_FULL_DOCUMENTATION.txt
+    README.md
+    config.py
+    generate_docs.py
+    pytest.ini
+    requirements.txt
+    agents/
+        __init__.py
+        fakes.py
+        supervisor/
+            README.md
+            __init__.py
+            actions.py
+            agent.py
+            checks.py
+            phase.py
+            router.py
+            prompts/
+                chat_route.md
+    api/
+        .gitkeep
+    configs/
+        agents.yaml
+        supervisor.yaml
+    data/
+        processed/
+            .gitkeep
+        raw/
+            .gitkeep
+        samples/
+            job_01.txt
+    evaluation/
+        .gitkeep
+    graph/
+        __init__.py
+        builder.py
+        fit_check.py
+        registry.py
+        session.py
+        state.py
+        validate.py
+    schemas/
+        __init__.py
+        base.py
+        critique.py
+        interview.py
+        job.py
+        profile.py
+        resume.py
+        routing.py
+    scripts/
+        __init__.py
+        run_session.py
+    tests/
+        __init__.py
+        helpers.py
+        test_actions.py
+        test_checks.py
+        test_contracts.py
+        test_fit_check.py
+        test_graph.py
+        test_phase.py
+        test_registry.py
+        test_router.py
+        fixtures/
+            critique_fail.json
+            critique_pass.json
+            draft.json
+            gap.json
+            interview.json
+            job.json
+            profile.json
+    tools/
+        __init__.py
+        document_parser.py
+    ui/
+        .gitkeep
+
+
+================================================================================
+FILES CONTENT
+================================================================================
+
+
+================================================================================
+FILE: .\.env.example
+================================================================================
+
+# Copy this file to .env and fill in your own values. Never commit .env.
+
+# Groq API key (free plan): https://console.groq.com/keys
+GROQ_API_KEY=
+
+
+
+================================================================================
+FILE: .\.gitattributes
+================================================================================
+
+# Never convert line endings inside binary files
+*.pdf binary
+*.docx binary
+*.png binary
+*.zip binary
+
+
+
+================================================================================
+FILE: .\.gitignore
+================================================================================
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+.venv/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# IDEs & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Large artifacts & temp files
+*.zip
+*.log
+
+# Experiments and notebooks (spec section 10: notebooks are not allowed in the repo)
+scratch/
+.ipynb_checkpoints/
+
+# Real personal data: never commit (spec section 7.4)
+# Keep real CVs in data/private/ on your own machine. Use synthetic samples in data/samples/.
+data/private/
+data/samples/Mohamed_Ayman_CV_Fixed.pdf
+
+# Downloaded and processed datasets (rebuilt by the data pipeline)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*.parquet
+
+# Test caches
+.pytest_cache/
+
+
+
+================================================================================
+FILE: .\CareerCrew — Multi-Agent Job Application Assistant (Project Spec).docx
+================================================================================
+
+[Skipped: Binary or unreadable file]
+
+
+
+================================================================================
+FILE: .\PROJECT_FULL_DOCUMENTATION.txt
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\README.md
+================================================================================
+
+# CareerCrew — Multi-Agent Job Application Assistant
+
+> Six AI agents that tailor your CV to any job, and refuse to lie for you.
+
+CareerCrew takes a CV and a job description, tailors the CV to the job **without inventing anything**,
+explains the skill gap, and runs a mock interview for that exact job. Six LLM-powered agents work as one
+team, coordinated by **LangGraph**. DEPI graduation project — 6 members, 1 agent each.
+
+The full design is in [`CareerCrew — Multi-Agent Job Application Assistant (Project Spec).docx`](<CareerCrew — Multi-Agent Job Application Assistant (Project Spec).docx>).
+
+![Runtime pipeline](careercrew_runtime_pipeline.png)
+
+## The agents
+
+| # | Agent | Job | Owner |
+|---|---|---|---|
+| 1 | Supervisor | checks the inputs and decides which agent runs next | Member 1 |
+| 2 | Profile | CV file → structured candidate profile | Member 2 |
+| 3 | Job Intelligence | job post → requirements + gap report | Member 3 |
+| 4 | Resume Writer | tailored CV, every bullet linked to its source | Member 4 |
+| 5 | Critic | fact-checks the draft and computes the Match Score | Member 5 |
+| 6 | Interview Coach | job-specific mock interview with scored feedback | Member 6 |
+
+## Status
+
+Work in progress. Done so far:
+- `tools/document_parser.py`: reads a PDF CV and a `.txt` job post
+- **Shared contracts**: `schemas/` (one file per agent output) and `graph/state.py`
+- **Supervisor agent** (`agents/supervisor/`): checks, phase, router, actions, `ask_user` pause
+- **Graph** (`graph/`): every agent linked through the Supervisor, `fit_check`, fake/real switch
+- **Fake agents** (`agents/fakes.py`): a full session runs from start to end before the real agents exist
+- **Tests**: 72 tests, including one full session per scenario
+
+## How the agents are linked
+
+Every agent is a function `run(state) -> dict` that returns only the state keys it owns.
+After every agent the graph returns to the Supervisor, which decides the next step.
+Agents never import each other. See `agents/supervisor/README.md` for the decision table.
+
+**To plug in your real agent:** create `agents/<name>/agent.py` with `run(state) -> dict`,
+make it pass the same tests as its fake, then change `fake` to `real` for it in `configs/agents.yaml`.
+
+## Setup
+
+Requires Python 3.10 or newer.
+
+```bash
+python -m venv venv
+venv\Scriptsctivate            # Mac/Linux: source venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env           # Mac/Linux: cp .env.example .env
+```
+
+Then open `.env` and paste your free Groq API key (from https://console.groq.com/keys).
+Never commit `.env`.
+
+## Run
+
+From the project root:
+
+```bash
+python -m pytest                                         # all tests
+python -m scripts.run_session                            # one full session with fake agents
+python -m scripts.run_session --scenario critic_rejects_always
+python -m agents.supervisor.checks path/to/cv.pdf path/to/job.txt
+```
+
+Scenarios: `happy`, `not_a_job`, `unclear_cv`, `low_fit`, `critic_rejects_once`, `critic_rejects_always`.
+
+## Project structure
+
+`[SHARED]` = everyone depends on it: change it only with the team's approval.
+
+```
+schemas/              [SHARED] the contracts: profile, job, resume, critique, interview, routing
+graph/
+  state.py            [SHARED] GraphState: every key and its owner
+  validate.py         [SHARED] require(): input checks that raise clear errors
+  registry.py         fake or real agent, from configs/agents.yaml
+  builder.py          builds the LangGraph graph
+  fit_check.py        gap report + fit score (temporary simple version)
+  session.py          start a session, answer a question, read the state
+agents/
+  fakes.py            fake versions of the 5 worker agents
+  supervisor/         Member 1: agent, checks, phase, router, actions
+  profile/ job_intel/ writer/ critic/ interview/   Members 2 to 6 (to do)
+tools/                [SHARED] document_parser.py (more tools to come)
+configs/              [SHARED] agents.yaml, supervisor.yaml
+config.py             [SHARED] load_yaml(), ROOT
+scripts/              run_session.py
+tests/
+  fixtures/           [SHARED] one sample JSON per schema
+  helpers.py          builds test states from the fixtures
+data/samples/         [SHARED] synthetic CV + job post
+api/  ui/  evaluation/   empty for now
+```
+
+## Data rules
+
+- **No real CV or personal data in Git** (spec section 7.4). Use the synthetic samples in `data/samples/`.
+- Keep real CVs in `data/private/` on your machine. That folder is git-ignored.
+- `.env`, `data/raw/` and processed Parquet files are git-ignored.
+- Notebooks and quick experiments go in `scratch/`, which is git-ignored.
+
+
+
+================================================================================
+FILE: .\config.py
+================================================================================
+
+"""
+config.py  —  SHARED
+
+One place to find the project folder and to read the YAML files in configs/.
+Every number the code uses lives in configs/, not inside the code.
+"""
+
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent
+CONFIGS_DIR = ROOT / "configs"
+
+
+def load_yaml(file_name: str) -> dict:
+    """Read configs/<file_name> and return it as a dict."""
+    if not isinstance(file_name, str) or not file_name.endswith(".yaml"):
+        raise ValueError(f"file_name must be a '.yaml' file name, got: {file_name!r}")
+
+    path = CONFIGS_DIR / file_name
+    if not path.exists():
+        raise FileNotFoundError(f"Config file not found: {path}")
+
+    with open(path, encoding="utf-8") as file:
+        data = yaml.safe_load(file)
+
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} must contain a YAML mapping (key: value lines)")
+    return data
+
+
+
+================================================================================
+FILE: .\generate_docs.py
+================================================================================
+
+﻿import os
+
+ROOT = "."
+OUTPUT = "PROJECT_FULL_DOCUMENTATION.txt"
+
+IGNORE = {
+    ".git", ".venv", "venv", "env", "node_modules",
+    "__pycache__", ".idea", ".vscode", "dist", "build",
+    ".next", "coverage", ".pytest_cache"
+}
+
+IGNORE_EXTENSIONS = {
+    ".pyc", ".pyo", ".exe", ".dll", ".so",
+    ".jpg", ".jpeg", ".png", ".gif", ".webp",
+    ".mp4", ".mp3", ".pdf", ".zip", ".rar",
+    ".db", ".sqlite", ".bin", ".pt", ".pth",
+    ".keras", ".h5", ".onnx"
+}
+
+with open(OUTPUT, "w", encoding="utf-8") as out:
+
+    out.write("=" * 80 + "\n")
+    out.write("PROJECT ARCHITECTURE & FULL SOURCE CODE\n")
+    out.write("=" * 80 + "\n\n")
+
+    out.write("PROJECT STRUCTURE\n\n")
+
+    for current, dirs, files in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE)
+        files = sorted(files)
+
+        level = current.replace(ROOT, "").count(os.sep)
+        indent = "    " * level
+
+        folder = os.path.basename(current) or "PROJECT"
+        out.write(f"{indent}{folder}/\n")
+
+        for file in files:
+            ext = os.path.splitext(file)[1].lower()
+            if ext not in IGNORE_EXTENSIONS:
+                out.write(f"{indent}    {file}\n")
+
+    out.write("\n\n")
+    out.write("=" * 80 + "\n")
+    out.write("FILES CONTENT\n")
+    out.write("=" * 80 + "\n\n")
+
+    for current, dirs, files in os.walk(ROOT):
+        dirs[:] = sorted(d for d in dirs if d not in IGNORE)
+
+        for file in sorted(files):
+            path = os.path.join(current, file)
+            ext = os.path.splitext(file)[1].lower()
+
+            if ext in IGNORE_EXTENSIONS:
+                continue
+
+            out.write("\n" + "=" * 80 + "\n")
+            out.write(f"FILE: {path}\n")
+            out.write("=" * 80 + "\n\n")
+
+            try:
+                if os.path.getsize(path) > 500_000:
+                    out.write("[Skipped: File larger than 500 KB]\n")
+                    continue
+
+                with open(path, "r", encoding="utf-8") as f:
+                    out.write(f.read())
+
+            except (UnicodeDecodeError, PermissionError, OSError):
+                out.write("[Skipped: Binary or unreadable file]\n")
+
+            out.write("\n\n")
+
+print(f"Documentation generated: {OUTPUT}")
+
+
+
+================================================================================
+FILE: .\pytest.ini
+================================================================================
+
+[pytest]
+# Run from the project root:  python -m pytest
+pythonpath = .
+testpaths = tests
+
+
+
+================================================================================
+FILE: .\requirements.txt
+================================================================================
+
+# Document parsing
+pypdf>=6.0
+
+# LLM + agents (spec section 6.5: Groq through LangChain, orchestration with LangGraph)
+langchain>=1.0,<2
+langchain-groq>=1.0,<2
+langgraph>=1.0,<2
+
+# Schemas and settings
+pydantic>=2.7,<3
+python-dotenv>=1.0
+pyyaml>=6.0
+
+# Tests (pytest 9.2 crashes on Python 3.10.0 with "NodeId object has no attribute _str_cache")
+pytest>=8,<9
+
+
+
+================================================================================
+FILE: .\agents\__init__.py
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\agents\fakes.py
+================================================================================
+
+"""
+fakes.py  —  fake versions of the 5 worker agents (owner: Member 1).
+
+Each fake has the same shape as the real agent: it takes the state and
+returns only the keys it owns. Instead of calling an LLM, it loads a
+ready-made sample from tests/fixtures/.
+
+This lets us build and test the whole graph before the real agents exist.
+
+A "scenario" changes the samples a little, so we can test every route:
+    happy                  everything goes well
+    not_a_job              Job Intel says the text is not a job post
+    unclear_cv             Profile has a low parse confidence
+    low_fit                the candidate has none of the job's skills
+    critic_rejects_once    the Critic rejects round 1, then accepts
+    critic_rejects_always  the Critic rejects every round
+"""
+
+import json
+from collections.abc import Callable
+
+from config import ROOT
+from graph.validate import require
+from schemas.critique import Critique
+from schemas.interview import InterviewTurn
+from schemas.job import GapReport, JobAnalysis
+from schemas.profile import CandidateProfile
+from schemas.resume import TailoredResume
+
+FIXTURES_DIR = ROOT / "tests" / "fixtures"
+
+SCENARIOS = (
+    "happy",
+    "not_a_job",
+    "unclear_cv",
+    "low_fit",
+    "critic_rejects_once",
+    "critic_rejects_always",
+)
+
+UNCLEAR_PARSE_CONFIDENCE = 0.4   # below the 0.6 limit in configs/supervisor.yaml
+
+
+# ---------------- Helpers ----------------
+
+def load_fixture(name: str):
+    """Read tests/fixtures/<name>.json and return its content."""
+    path = FIXTURES_DIR / f"{name}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"Fixture not found: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def event(agent: str, message: str) -> dict:
+    """One line for the UI timeline."""
+    return {"agent": agent, "message": message}
+
+
+# ---------------- The 5 fake agents ----------------
+
+def fake_profile(state: dict, scenario: str) -> dict:
+    require(state, "cv_text", str)
+
+    profile = CandidateProfile(**load_fixture("profile"))
+    if scenario == "unclear_cv":
+        profile = profile.model_copy(update={"parse_confidence": UNCLEAR_PARSE_CONFIDENCE})
+    if scenario == "low_fit":
+        profile = profile.model_copy(update={"skills": []})
+
+    return {"profile": profile, "events": [event("profile", "Fake profile loaded")]}
+
+
+def fake_job_intel(state: dict, scenario: str) -> dict:
+    require(state, "job_text", str)
+
+    job = JobAnalysis(**load_fixture("job"))
+    if scenario == "not_a_job":
+        job = job.model_copy(update={"is_valid_job_post": False})
+
+    return {"job": job, "events": [event("job_intel", "Fake job analysis loaded")]}
+
+
+def fake_writer(state: dict, scenario: str) -> dict:
+    require(state, "profile", CandidateProfile)
+    require(state, "gap", GapReport)
+    round_number = require(state, "round", int)
+
+    draft = TailoredResume(**load_fixture("draft"))
+    draft = draft.model_copy(update={"version": round_number})
+
+    return {"draft": draft, "events": [event("writer", f"Fake draft v{round_number} written")]}
+
+
+def fake_critic(state: dict, scenario: str) -> dict:
+    require(state, "draft", TailoredResume)
+    round_number = require(state, "round", int)
+
+    rejects = scenario == "critic_rejects_always" or (
+        scenario == "critic_rejects_once" and round_number == 1
+    )
+    critique = Critique(**load_fixture("critique_fail" if rejects else "critique_pass"))
+
+    verdict = "rejected" if rejects else "accepted"
+    return {"critique": critique, "events": [event("critic", f"Fake critic {verdict} draft v{round_number}")]}
+
+
+def fake_interview(state: dict, scenario: str) -> dict:
+    require(state, "draft", TailoredResume)
+    require(state, "job", JobAnalysis)
+
+    turns = [InterviewTurn(**turn) for turn in load_fixture("interview")]
+
+    return {"interview": turns, "events": [event("interview", f"Fake interview with {len(turns)} questions")]}
+
+
+FAKE_AGENTS = {
+    "profile": fake_profile,
+    "job_intel": fake_job_intel,
+    "writer": fake_writer,
+    "critic": fake_critic,
+    "interview": fake_interview,
+}
+
+
+def get_fake(name: str, scenario: str = "happy") -> Callable[[dict], dict]:
+    """Return the fake agent `name`, ready to use as a graph node: run(state) -> dict."""
+    if name not in FAKE_AGENTS:
+        raise ValueError(f"No fake for '{name}'. Fakes exist for: {list(FAKE_AGENTS)}")
+    if scenario not in SCENARIOS:
+        raise ValueError(f"Unknown scenario '{scenario}'. Choose one of: {list(SCENARIOS)}")
+
+    fake = FAKE_AGENTS[name]
+
+    def run(state: dict) -> dict:
+        return fake(state, scenario)
+
+    run.__name__ = f"fake_{name}"
+    return run
+
+
+
+================================================================================
+FILE: .\agents\supervisor\README.md
+================================================================================
+
+# Supervisor agent (Member 1)
+
+The team leader. After every step the graph comes back here, and the Supervisor decides what runs next.
+It never calls an LLM for clear transitions: plain rules, so the same state always gives the same decision.
+
+## How it works
+
+```
+agent.run(state)
+  1. phase.py    detect_phase()      where are we now?
+  2. checks.py   run_input_checks()  is there a problem in the user's input?
+  3. router.py   decide()            what runs next?  -> RoutingDecision
+  4. actions.py  route_to()          write the decision into the state
+```
+
+`actions.ask_user` is its own graph node: it pauses the graph with `interrupt()` until the user answers.
+
+## Inputs and outputs
+
+| Reads | Writes |
+|---|---|
+| everything in the state | `next_steps`, `instruction`, `question`, `round`, `critique` (set to None before a new round), `events` |
+
+`ask_user` writes the user's answers: `cv_confirmed`, `continue_low_fit`, `approved`, `stopped`, or new `cv_text` / `job_text`.
+
+## Decision table
+
+| Situation | Next step |
+|---|---|
+| user stopped | end |
+| bad input | ask_user (`fix_input`) |
+| no profile or no job | profile + job_intel (parallel) |
+| not a real job post | ask_user (`not_a_job`) |
+| CV parse confidence < 0.6, not confirmed | ask_user (`unclear_cv`) |
+| no gap | fit_check |
+| fit score < 40, user did not say continue | ask_user (`low_fit`) |
+| no draft | writer |
+| draft, no critique | critic |
+| critic failed, round < 3 | writer (round + 1, critic feedback as `instruction`) |
+| critic passed, or round = 3 | ask_user (`approve`) |
+| approved | interview |
+| interview finished | end |
+
+The numbers (0.6, 40, 3) are in `configs/supervisor.yaml`.
+
+## Answers the user can send
+
+| Question | Answer |
+|---|---|
+| any | `{"stop": true}` |
+| `fix_input`, `not_a_job` | `{"cv_text": "..."}` and/or `{"job_text": "..."}` |
+| `unclear_cv` | `{"confirmed": true}` or a new `{"cv_text": "..."}` |
+| `low_fit` | `{"continue": true}` |
+| `approve` | `{"approved": true}` |
+
+## How to test
+
+```bash
+python -m pytest tests/test_router.py tests/test_phase.py tests/test_checks.py tests/test_actions.py
+python -m agents.supervisor.checks              # input checks on the sample files
+python -m scripts.run_session --scenario happy  # a full session with fake agents
+```
+
+## Still to do
+
+- `chat_router.py` + `prompts/chat_route.md`: map chat messages ("make it shorter") to an agent with the LLM.
+- SQLite checkpointer instead of the in-memory one, so sessions survive a restart.
+- Daily quota guard: finish early when the model quota is almost used.
+
+
+
+================================================================================
+FILE: .\agents\supervisor\__init__.py
+================================================================================
+
+"""
+supervisor/  —  Agent 1 (Member 1): reads the state after every step and decides what runs next.
+"""
+
+
+
+================================================================================
+FILE: .\agents\supervisor\actions.py
+================================================================================
+
+"""
+actions.py  —  Supervisor, stage 4: "Do it."
+
+route_to()      turns a RoutingDecision into a state update
+ask_user()      a graph node: pauses the graph and waits for the user's answer
+apply_answer()  turns the user's answer into a state update
+"""
+
+from langgraph.types import interrupt
+
+from graph.validate import require, require_dict
+from schemas.routing import Question, RoutingDecision
+
+# Questions answered with yes / no: kind -> (answer key, state key set to True on "yes")
+YES_NO_QUESTIONS = {
+    "unclear_cv": ("confirmed", "cv_confirmed"),
+    "low_fit": ("continue", "continue_low_fit"),
+    "approve": ("approved", "approved"),
+}
+
+# Questions answered with new text: kind -> nothing else needed
+NEW_INPUT_QUESTIONS = ("fix_input", "not_a_job")
+
+# When the user sends a new CV or job post, every result built from the old one is cleared.
+RESET_RESULTS = {
+    "profile": None,
+    "job": None,
+    "gap": None,
+    "fit_score": None,
+    "draft": None,
+    "critique": None,
+    "interview": None,
+    "round": 0,
+    "instruction": None,
+    "cv_confirmed": False,
+    "continue_low_fit": False,
+    "approved": False,
+}
+
+
+def event(message: str, agent: str = "supervisor") -> dict:
+    """One line for the UI timeline."""
+    return {"agent": agent, "message": message}
+
+
+# ---------------- Routing ----------------
+
+def route_to(state: dict, decision: RoutingDecision) -> dict:
+    """Return the state update that sends the session where the decision says."""
+    require_dict(state, "route_to")
+    if not isinstance(decision, RoutingDecision):
+        raise TypeError(f"route_to() needs a RoutingDecision, got {type(decision).__name__}")
+
+    update = {
+        "next_steps": list(decision.next_steps),
+        "instruction": decision.instruction,
+        "question": decision.question,
+        "events": [event(decision.reason)],
+    }
+
+    # Every trip to the Writer is a new round, and the new draft needs a new review.
+    if decision.next_steps == ["writer"]:
+        update["round"] = state.get("round", 0) + 1
+        update["critique"] = None
+
+    return update
+
+
+# ---------------- Asking the user ----------------
+
+def ask_user(state: dict) -> dict:
+    """
+    Graph node. Pauses the graph with LangGraph's interrupt() until the user answers.
+    The API resumes the graph with the answer (see graph/session.py).
+    """
+    question = require(state, "question", Question)
+
+    answer = interrupt({"kind": question.kind, "text": question.text})
+
+    update = apply_answer(question.kind, answer)
+    update["question"] = None
+    update["events"] = [event(f"Answered: {question.kind}", agent="user")]
+    return update
+
+
+def apply_answer(kind: str, answer: dict) -> dict:
+    """
+    Turn the user's answer into a state update.
+
+    Answers:
+        any question            {"stop": True}                      -> end the session
+        fix_input, not_a_job    {"cv_text": "...", "job_text": "..."} (one or both)
+        unclear_cv              {"confirmed": True / False}  or a new {"cv_text": "..."}
+        low_fit                 {"continue": True / False}
+        approve                 {"approved": True / False}
+    """
+    if not isinstance(answer, dict):
+        raise TypeError(f"The answer must be a dict, got {type(answer).__name__}")
+
+    if answer.get("stop") is True:
+        return {"stopped": True}
+
+    if kind in NEW_INPUT_QUESTIONS or (kind == "unclear_cv" and "cv_text" in answer):
+        return new_inputs(answer)
+
+    if kind in YES_NO_QUESTIONS:
+        answer_key, state_key = YES_NO_QUESTIONS[kind]
+        if not isinstance(answer.get(answer_key), bool):
+            raise ValueError(f"The answer to '{kind}' needs '{answer_key}': true or false, got {answer}")
+        if answer[answer_key]:
+            return {state_key: True}
+        return {"stopped": True}          # "no" ends the session for now (chat edits come later)
+
+    raise ValueError(f"Unknown question kind: '{kind}'")
+
+
+def new_inputs(answer: dict) -> dict:
+    """The user sent a new CV and/or job text: keep them and clear the old results."""
+    texts = {key: answer[key] for key in ("cv_text", "job_text") if key in answer}
+    if not texts:
+        raise ValueError(f"The answer needs 'cv_text' or 'job_text', got {answer}")
+    for key, value in texts.items():
+        if not isinstance(value, str):
+            raise TypeError(f"answer['{key}'] must be a string, got {type(value).__name__}")
+
+    return {**RESET_RESULTS, **texts}
+
+
+
+================================================================================
+FILE: .\agents\supervisor\agent.py
+================================================================================
+
+"""
+agent.py  —  the Supervisor agent (Member 1).
+
+After every step the graph comes back here. The Supervisor:
+    1. finds the phase          (phase.py)
+    2. checks for problems      (checks.py)
+    3. decides the next step    (router.py)
+    4. writes the decision      (actions.py)
+"""
+
+from agents.supervisor.actions import route_to
+from agents.supervisor.router import decide
+from graph.validate import require_dict
+
+
+def run(state: dict) -> dict:
+    """Graph node: read the state, return where the session goes next."""
+    require_dict(state, "supervisor.run")
+
+    decision = decide(state)
+    return route_to(state, decision)
+
+
+
+================================================================================
+FILE: .\agents\supervisor\checks.py
+================================================================================
+
+"""
+checks.py  —  Supervisor, stage 2: "Is there a problem?"
+
+There are two kinds of problems, and we treat them differently:
+
+1) A bug in OUR code (for example: the state has no "cv_text").
+   -> We RAISE an error. This should never happen, a developer must fix it.
+
+2) A problem in the USER's input (for example: the CV is in Arabic).
+   -> We do NOT raise. We RETURN a message for the user,
+      so the Supervisor can pause and ask them to fix it.
+
+So every check returns:
+    None   -> everything is fine
+    str    -> the problem, written as a message for the user
+
+The numbers live in configs/supervisor.yaml.
+"""
+
+from config import load_yaml
+from graph.validate import require, require_dict
+from schemas.job import JobAnalysis
+from schemas.profile import CandidateProfile
+
+SETTINGS = load_yaml("supervisor.yaml")
+
+
+# ---------------- Pure functions: they take a value, easy to test ----------------
+
+def is_english(text: str) -> bool:
+    """True if almost all the letters in the text are not Arabic."""
+    if not isinstance(text, str):
+        raise TypeError(f"is_english() needs a string, got {type(text).__name__}")
+
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+
+    arabic_letters = [c for c in letters if "\u0600" <= c <= "\u06FF"]
+    return len(arabic_letters) / len(letters) <= SETTINGS["max_arabic_ratio"]
+
+
+def count_job_keywords(text: str) -> int:
+    """How many words from the job keyword list appear in the text."""
+    if not isinstance(text, str):
+        raise TypeError(f"count_job_keywords() needs a string, got {type(text).__name__}")
+
+    text = text.lower()
+    return sum(1 for word in SETTINGS["job_keywords"] if word in text)
+
+
+# ---------------- Input checks: they run before any agent ----------------
+
+def cv_has_text(state: dict) -> str | None:
+    cv_text = require(state, "cv_text", str)
+
+    if len(cv_text.strip()) < SETTINGS["min_cv_chars"]:
+        return (
+            "We could not read enough text from your CV. "
+            "If it is a scanned image, please upload a text-based PDF."
+        )
+    return None
+
+
+def cv_language_ok(state: dict) -> str | None:
+    cv_text = require(state, "cv_text", str)
+
+    if not is_english(cv_text):
+        return "Only English CVs are supported for now. Please upload an English version of your CV."
+    return None
+
+
+def job_has_text(state: dict) -> str | None:
+    job_text = require(state, "job_text", str)
+    length = len(job_text.strip())
+
+    if length < SETTINGS["min_job_chars"]:
+        return "The job description is too short. Please paste the full job post."
+    if length > SETTINGS["max_job_chars"]:
+        return (
+            f"The job description is too long ({length} characters). "
+            f"Please paste only the job post (maximum {SETTINGS['max_job_chars']} characters)."
+        )
+    return None
+
+
+def job_looks_like_job(state: dict) -> str | None:
+    job_text = require(state, "job_text", str)
+
+    if count_job_keywords(job_text) < SETTINGS["min_job_keywords"]:
+        return "This text does not look like a job post. Please paste the real job description."
+    return None
+
+
+# The order matters: we check that the text exists BEFORE checking its language,
+# otherwise an empty CV would be reported as "not English".
+INPUT_CHECKS = [cv_has_text, cv_language_ok, job_has_text, job_looks_like_job]
+
+
+def run_input_checks(state: dict) -> str | None:
+    """Run the input checks in order. Return the FIRST problem, or None if all pass."""
+    require_dict(state, "run_input_checks")
+
+    for check in INPUT_CHECKS:
+        problem = check(state)
+        if problem is not None:
+            return problem
+    return None
+
+
+# ---------------- Checks after an agent ran ----------------
+
+def job_is_real(state: dict) -> str | None:
+    """After Job Intel: did the LLM decide the text is a real job post?"""
+    job = require(state, "job", JobAnalysis)
+
+    if not job.is_valid_job_post:
+        return "This text does not look like a real job post. Please paste the full job description."
+    return None
+
+
+def cv_is_clear(state: dict) -> str | None:
+    """After Profile: was the CV read with enough confidence?"""
+    profile = require(state, "profile", CandidateProfile)
+
+    if profile.parse_confidence < SETTINGS["min_parse_confidence"]:
+        return (
+            "Some parts of your CV were not clear to us. "
+            "Please check the extracted sections and confirm, or upload a clearer CV."
+        )
+    return None
+
+
+def fit_is_high_enough(state: dict) -> str | None:
+    """After fit_check: is the CV close enough to the job to be worth tailoring?"""
+    fit_score = require(state, "fit_score", (int, float))
+
+    if fit_score < SETTINGS["min_fit_score"]:
+        return (
+            f"Your CV matches this job at only {fit_score:.0f}/100. "
+            "See the gap report. Do you want to tailor the CV anyway?"
+        )
+    return None
+
+
+if __name__ == "__main__":
+    import sys
+
+    from tools.document_parser import load_cv, load_job
+
+    # You can pass your own files:
+    #   python -m agents.supervisor.checks "D:/path/my_cv.pdf" "D:/path/my_job.txt"
+    # If you pass nothing, it uses the sample files.
+    if len(sys.argv) == 3:
+        cv_path, job_path = sys.argv[1], sys.argv[2]
+    else:
+        cv_path, job_path = "data/samples/synthetic_cv_01.pdf", "data/samples/job_01.txt"
+
+    state = {"cv_text": load_cv(cv_path), "job_text": load_job(job_path)}
+
+    print("CV file  :", cv_path, "->", len(state["cv_text"]), "characters")
+    print("Job file :", job_path, "->", len(state["job_text"]), "characters")
+
+    problem = run_input_checks(state)
+    print("Result   :", "All checks passed" if problem is None else problem)
+
+
+
+================================================================================
+FILE: .\agents\supervisor\phase.py
+================================================================================
+
+"""
+phase.py  —  Supervisor, stage 1: "Where are we now?"
+
+It looks at what is already inside the state and returns the name of the phase.
+
+Important difference from checks.py:
+    In checks.py, a missing key is a BUG   -> we raise.
+    Here, a missing key is INFORMATION      -> it tells us which step did not run yet.
+    Example: no "draft" in the state means the Writer did not run yet.
+
+The phases, in order:
+
+    start -> analyzed -> ready_to_write -> drafted -> passed   -> interviewing -> done
+                                              ^          |
+                                              |          v
+                                              +------ rejected   (back to the Writer, max 3 rounds)
+"""
+
+from graph.validate import require_dict
+from schemas.critique import Critique
+from schemas.interview import InterviewTurn
+
+# ---------------- Phase names (one place, so we never mistype them) ----------------
+
+START = "start"                    # Profile and Job Intel did not finish yet
+ANALYZED = "analyzed"              # we have profile + job, but no gap report yet
+READY_TO_WRITE = "ready_to_write"  # we have the gap report, the Writer can start
+DRAFTED = "drafted"                # the Writer made a draft, the Critic did not review it yet
+PASSED = "passed"                  # the Critic accepted the draft -> ask the user to approve
+REJECTED = "rejected"              # the Critic refused the draft -> back to the Writer or ask the user
+INTERVIEWING = "interviewing"      # the mock interview has started
+DONE = "done"                      # every interview answer is scored
+
+
+def has(state: dict, key: str) -> bool:
+    """True if the key is in the state AND its value is not None."""
+    return state.get(key) is not None
+
+
+def detect_phase(state: dict) -> str:
+    """Look at the state and return the current phase name."""
+    require_dict(state, "detect_phase")
+
+    # 1) The two parallel agents must both finish first
+    if not has(state, "profile") or not has(state, "job"):
+        return START
+
+    # 2) Both finished, but the gap report is not built yet
+    if not has(state, "gap"):
+        return ANALYZED
+
+    # 3) Gap report is ready, but the Writer did not write yet
+    if not has(state, "draft"):
+        return READY_TO_WRITE
+
+    # 4) There is a draft, but no review for it yet.
+    #    When the Supervisor sends a draft back to the Writer, it sets "critique" to None,
+    #    so after the Writer runs again we come back here.
+    if not has(state, "critique"):
+        return DRAFTED
+
+    # 5) The interview started (this only happens after the user approved the CV)
+    if has(state, "interview"):
+        turns = state["interview"]
+        if not isinstance(turns, list) or not all(isinstance(t, InterviewTurn) for t in turns):
+            raise TypeError("state['interview'] must be a list of InterviewTurn")
+        if turns and all(turn.score is not None for turn in turns):
+            return DONE
+        return INTERVIEWING
+
+    # 6) The Critic gave its verdict
+    critique = state["critique"]
+    if not isinstance(critique, Critique):
+        raise TypeError(f"state['critique'] must be a Critique, got {type(critique).__name__}")
+
+    return PASSED if critique.passed else REJECTED
+
+
+
+================================================================================
+FILE: .\agents\supervisor\router.py
+================================================================================
+
+"""
+router.py  —  Supervisor, stage 3: "What runs next?"
+
+Plain rules, no LLM: the same state always gives the same decision.
+Each rule matches one row of the decision table in the Supervisor Guide.
+"""
+
+from agents.supervisor.checks import (
+    SETTINGS,
+    cv_is_clear,
+    fit_is_high_enough,
+    job_is_real,
+    run_input_checks,
+)
+from agents.supervisor.phase import (
+    ANALYZED,
+    DONE,
+    DRAFTED,
+    INTERVIEWING,
+    PASSED,
+    READY_TO_WRITE,
+    REJECTED,
+    START,
+    detect_phase,
+)
+from graph.validate import require_dict
+from schemas.routing import Question, RoutingDecision
+
+MAX_ROUNDS = SETTINGS["max_rounds"]
+
+
+# ---------------- Small helpers to build a decision ----------------
+
+def go(step: str, reason: str, instruction: str | None = None) -> RoutingDecision:
+    """Send the session to one step."""
+    return RoutingDecision(next_steps=[step], reason=reason, instruction=instruction)
+
+
+def ask(kind: str, text: str, reason: str) -> RoutingDecision:
+    """Pause and ask the user a question."""
+    return RoutingDecision(next_steps=["ask_user"], reason=reason, question=Question(kind=kind, text=text))
+
+
+# ---------------- The main function ----------------
+
+def decide(state: dict) -> RoutingDecision:
+    """Read the state and return where the session goes next."""
+    require_dict(state, "decide")
+
+    round_number = state.get("round", 0)
+    if not isinstance(round_number, int) or not 0 <= round_number <= MAX_ROUNDS:
+        raise ValueError(f"state['round'] must be an int from 0 to {MAX_ROUNDS}, got {round_number!r}")
+
+    # 1) The user ended the session
+    if state.get("stopped"):
+        return go("end", "The user ended the session.")
+
+    # 2) A problem in the user's input (empty CV, Arabic CV, not a job post, ...)
+    problem = run_input_checks(state)
+    if problem:
+        return ask("fix_input", problem, reason="The input needs fixing before we start.")
+
+    phase = detect_phase(state)
+
+    # 3) Profile and Job Intel run first, at the same time
+    if phase == START:
+        missing = [step for step, key in (("profile", "profile"), ("job_intel", "job")) if state.get(key) is None]
+        return RoutingDecision(next_steps=missing, reason="Read the CV and the job post.")
+
+    # 4) Checks on what Profile and Job Intel found
+    problem = job_is_real(state)
+    if problem:
+        return ask("not_a_job", problem, reason="Job Intel says this is not a real job post.")
+
+    problem = cv_is_clear(state)
+    if problem and not state.get("cv_confirmed"):
+        return ask("unclear_cv", problem, reason="The CV was not read clearly.")
+
+    # 5) The main flow
+    if phase == ANALYZED:
+        return go("fit_check", "Compare the CV with the job.")
+
+    if phase == READY_TO_WRITE:
+        problem = fit_is_high_enough(state)
+        if problem and not state.get("continue_low_fit"):
+            return ask("low_fit", problem, reason="The fit score is low.")
+        return go("writer", "Write the first tailored draft.")
+
+    if phase == DRAFTED:
+        return go("critic", "Fact-check and score the draft.")
+
+    if phase == REJECTED and round_number < MAX_ROUNDS:
+        feedback = "\n".join(state["critique"].feedback)
+        return go("writer", f"The critic rejected draft {round_number}. Send its feedback to the writer.", feedback)
+
+    if phase in (PASSED, REJECTED):
+        if state.get("approved"):
+            return go("interview", "The user approved the CV. Start the mock interview.")
+        return ask("approve", approval_question(phase), reason="Ask the user to approve the tailored CV.")
+
+    if phase == INTERVIEWING:
+        return go("interview", "Continue the mock interview.")
+
+    if phase == DONE:
+        return go("end", "The interview is finished.")
+
+    raise ValueError(f"No routing rule for phase '{phase}'")
+
+
+def approval_question(phase: str) -> str:
+    """The text shown to the user before they approve the CV."""
+    if phase == PASSED:
+        return "Your tailored CV is ready. Do you approve it?"
+    return (
+        f"After {MAX_ROUNDS} rounds the critic still has notes (marked in the CV). "
+        "Do you approve this best draft?"
+    )
+
+
+
+================================================================================
+FILE: .\agents\supervisor\prompts\chat_route.md
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\api\.gitkeep
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\configs\agents.yaml
+================================================================================
+
+# Which version of each agent the graph uses: "fake" or "real".
+# When your agent is ready and passes its tests, change "fake" to "real".
+
+profile: fake      # Member 2
+job_intel: fake    # Member 3
+writer: fake       # Member 4
+critic: fake       # Member 5
+interview: fake    # Member 6
+
+
+
+================================================================================
+FILE: .\configs\supervisor.yaml
+================================================================================
+
+# Supervisor settings (owner: Member 1). checks.py, router.py and fit_check.py read them.
+
+# Input checks
+min_cv_chars: 200          # a real CV is longer than this
+min_job_chars: 200         # a real job post is longer than this
+max_job_chars: 15000       # protects the LLM from a huge pasted text
+max_arabic_ratio: 0.05     # more than 5% Arabic letters -> not an English CV
+min_job_keywords: 2        # a job post has at least 2 of the words below
+job_keywords:
+  - responsibilities
+  - requirements
+  - qualifications
+  - experience
+  - skills
+  - role
+  - apply
+  - job
+  - position
+  - team
+
+# Routing decisions (spec, section 3.2)
+min_parse_confidence: 0.6  # below this, ask the user to confirm the CV
+min_fit_score: 40          # below this, ask the user if they want to tailor anyway
+max_rounds: 3              # writer -> critic rounds
+
+# Temporary fit score, used by graph/fit_check.py until tools/match_score.py (Member 5) is ready
+fit_score_weights:
+  must: 0.75
+  nice: 0.25
+
+
+
+================================================================================
+FILE: .\data\processed\.gitkeep
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\data\raw\.gitkeep
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\data\samples\job_01.txt
+================================================================================
+
+Junior Data Scientist
+NileBasket — Cairo, Egypt (Hybrid: New Cairo office, 3 days on-site)
+Full-time | Data & AI Team
+
+About NileBasket
+NileBasket is an online grocery and household delivery platform serving over 400,000 active customers across Greater Cairo and Alexandria. Our Data & AI team builds the models behind product search, recommendations, demand forecasting and customer support automation, in both Arabic and English.
+
+About the Role
+We are looking for a Junior Data Scientist to join our Data & AI team. You will work closely with product managers, analysts and engineers to turn our order, search and customer data into models and tools that improve the customer experience. This role is a great fit for recent graduates or final-year students with strong project experience who want to grow in a fast-moving e-commerce environment.
+
+What You Will Do
+- Clean, explore and analyze large datasets of orders, product catalog and customer behavior using Python and SQL.
+- Build, evaluate and improve machine learning models for use cases such as demand forecasting, customer churn and product recommendations.
+- Develop NLP solutions for Arabic and English customer reviews and support tickets, including sentiment analysis and intent classification.
+- Contribute to our internal LLM assistant that answers business questions over company data using RAG.
+- Design and analyze A/B tests to measure the impact of new features and models on key business metrics.
+- Package models as APIs and support their deployment with the engineering team.
+- Build clear dashboards and visualizations and present findings to non-technical stakeholders.
+
+Requirements (Must Have)
+- Bachelor's degree in Computer Science, Data Science, Statistics or a related field (final-year students graduating within 12 months are welcome to apply).
+- 0–2 years of experience in data science or machine learning, including internships, freelance work or substantial personal projects.
+- Strong programming skills in Python and solid SQL.
+- Hands-on experience with Pandas and Scikit-learn.
+- Experience with at least one deep learning framework (PyTorch or TensorFlow).
+- Practical experience with NLP, including transformer models such as BERT.
+- Solid understanding of statistics and experiment design, with hands-on experience running and analyzing A/B tests.
+- Experience with data visualization tools such as Power BI or Plotly.
+- Good communication skills in English and Arabic.
+
+Nice to Have
+- Experience building LLM applications with LangChain or LlamaIndex and vector databases.
+- Experience serving models with FastAPI or Flask and using Docker.
+- Experience with big data processing using Apache Spark (PySpark).
+- Experience with cloud ML platforms, preferably AWS (SageMaker, S3).
+- Familiarity with Git and collaborative development workflows.
+
+What We Offer
+- Competitive salary and annual performance bonus.
+- Private medical insurance for you and your family.
+- Hybrid work model with flexible hours.
+- Annual learning budget for courses, certifications and conferences.
+- Mentorship from senior data scientists and a clear growth path to Data Scientist within 18–24 months.
+- Monthly NileBasket shopping credit.
+
+How to Apply
+Apply through our careers page with your CV and links to your GitHub or portfolio. Shortlisted candidates will complete a short take-home task followed by a technical interview.
+
+NileBasket is an equal opportunity employer.
+
+
+================================================================================
+FILE: .\evaluation\.gitkeep
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\graph\__init__.py
+================================================================================
+
+"""
+graph/  —  connects the agents (owner: Member 1, used by everyone).
+"""
+
+
+
+================================================================================
+FILE: .\graph\builder.py
+================================================================================
+
+"""
+builder.py  —  builds the LangGraph graph (owner: Member 1).
+
+The shape is a hub and spoke:
+    START -> supervisor -> (one or more steps) -> supervisor -> ... -> END
+
+Every step returns to the Supervisor, and only the Supervisor decides what runs next.
+"""
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.graph import END, START, StateGraph
+
+from agents.supervisor import agent as supervisor
+from agents.supervisor.actions import ask_user
+from graph import fit_check
+from graph.registry import WORKER_AGENTS, get_agent
+from graph.state import GraphState
+from graph.validate import require
+
+# Every step the Supervisor may choose, except "end"
+STEPS = (*WORKER_AGENTS, "fit_check", "ask_user")
+
+# Supervisor's choice -> graph node
+PATH_MAP = {step: step for step in STEPS} | {"end": END}
+
+# The schema objects the checkpointer may save and load back.
+# A new schema stored in the state must be added here.
+SAVED_SCHEMAS = [
+    ("schemas.profile", "CandidateProfile"),
+    ("schemas.job", "JobAnalysis"),
+    ("schemas.job", "GapReport"),
+    ("schemas.resume", "TailoredResume"),
+    ("schemas.critique", "Critique"),
+    ("schemas.interview", "InterviewTurn"),
+    ("schemas.routing", "Question"),
+]
+
+
+def build_graph(scenario: str = "happy", modes: dict | None = None, checkpointer=None):
+    """
+    Build and compile the graph.
+
+    scenario      used by the fake agents (see agents/fakes.py)
+    modes         {"profile": "fake", ...}; read from configs/agents.yaml when not given
+    checkpointer  saves the state between pauses; in memory when not given
+                  (a SQLite checkpointer comes later, so sessions survive a restart)
+    """
+    graph = StateGraph(GraphState)
+
+    graph.add_node("supervisor", supervisor.run)
+    graph.add_node("fit_check", fit_check.run)
+    graph.add_node("ask_user", ask_user)
+    for name in WORKER_AGENTS:
+        graph.add_node(name, get_agent(name, scenario, modes))
+
+    graph.add_edge(START, "supervisor")
+    for step in STEPS:
+        graph.add_edge(step, "supervisor")          # always come back to the Supervisor
+
+    graph.add_conditional_edges("supervisor", next_steps, PATH_MAP)
+
+    if checkpointer is None:
+        checkpointer = InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=SAVED_SCHEMAS))
+    return graph.compile(checkpointer=checkpointer)
+
+
+def next_steps(state: dict) -> list[str]:
+    """Read the Supervisor's decision from the state."""
+    steps = require(state, "next_steps", list)
+    unknown = [step for step in steps if step not in PATH_MAP]
+    if unknown:
+        raise ValueError(f"The Supervisor chose unknown steps: {unknown}")
+    return steps
+
+
+
+================================================================================
+FILE: .\graph\fit_check.py
+================================================================================
+
+"""
+fit_check.py  —  graph node: compare the CV with the job (owner: Member 1).
+
+It runs after Profile and Job Intel, because it needs BOTH results.
+It writes the gap report and the first fit score (0 to 100).
+
+TEMPORARY: this is a simple exact-name match. When the shared tools are ready,
+compute_gap() will come from Member 3 and compute_fit_score() from
+tools/match_score.py (Member 5). The node's inputs and outputs stay the same.
+"""
+
+from config import load_yaml
+from graph.validate import require
+from schemas.job import GapReport, JobAnalysis, SkillRequirement
+from schemas.profile import CandidateProfile
+
+WEIGHTS = load_yaml("supervisor.yaml")["fit_score_weights"]
+
+
+def run(state: dict) -> dict:
+    """Graph node: build the gap report and the fit score."""
+    profile = require(state, "profile", CandidateProfile)
+    job = require(state, "job", JobAnalysis)
+
+    gap = compute_gap(profile, job)
+    score = compute_fit_score(gap, job)
+
+    return {
+        "gap": gap,
+        "fit_score": score,
+        "events": [{"agent": "fit_check", "message": f"Fit score {score:.0f}/100, {len(gap.missing)} skills missing"}],
+    }
+
+
+def skill_key(label: str | None, raw: str) -> str:
+    """The name we compare: the standard label if we have one, else the raw text."""
+    if not isinstance(raw, str):
+        raise TypeError(f"raw must be a string, got {type(raw).__name__}")
+    return (label or raw).strip().lower()
+
+
+def compute_gap(profile: CandidateProfile, job: JobAnalysis) -> GapReport:
+    """Split the job's skills into matched and missing."""
+    if not isinstance(profile, CandidateProfile):
+        raise TypeError("compute_gap() needs a CandidateProfile")
+    if not isinstance(job, JobAnalysis):
+        raise TypeError("compute_gap() needs a JobAnalysis")
+
+    candidate_skills = {skill_key(skill.label, skill.raw) for skill in profile.skills}
+
+    matched, missing = [], []
+    for requirement in job.requirements:
+        name = requirement.label or requirement.raw
+        if skill_key(requirement.label, requirement.raw) in candidate_skills:
+            matched.append(name)
+        else:
+            missing.append(name)
+
+    return GapReport(matched=matched, partial=[], missing=missing, learning_plan=[])
+
+
+def compute_fit_score(gap: GapReport, job: JobAnalysis) -> float:
+    """Score = 100 x (must weight x must coverage + nice weight x nice coverage)."""
+    if not isinstance(gap, GapReport):
+        raise TypeError("compute_fit_score() needs a GapReport")
+    if not isinstance(job, JobAnalysis):
+        raise TypeError("compute_fit_score() needs a JobAnalysis")
+
+    matched = {name.strip().lower() for name in gap.matched}
+    must = [r for r in job.requirements if r.importance == "must"]
+    nice = [r for r in job.requirements if r.importance != "must"]   # "nice" and "implied"
+
+    score = 100 * (WEIGHTS["must"] * coverage(must, matched) + WEIGHTS["nice"] * coverage(nice, matched))
+    return round(score, 1)
+
+
+def coverage(requirements: list[SkillRequirement], matched: set[str]) -> float:
+    """Share of the requirements the candidate has (0 to 1). No requirements = full coverage."""
+    if not requirements:
+        return 1.0
+    hits = sum(1 for r in requirements if skill_key(r.label, r.raw) in matched)
+    return hits / len(requirements)
+
+
+
+================================================================================
+FILE: .\graph\registry.py
+================================================================================
+
+"""
+registry.py  —  gives the graph the fake or the real version of each agent.
+
+configs/agents.yaml says "fake" or "real" for each agent.
+When a teammate finishes an agent, they change one word there. Nothing else changes.
+"""
+
+import importlib
+from collections.abc import Callable
+
+from agents.fakes import get_fake
+from config import load_yaml
+
+WORKER_AGENTS = ("profile", "job_intel", "writer", "critic", "interview")
+
+
+def get_agent(name: str, scenario: str = "happy", modes: dict | None = None) -> Callable[[dict], dict]:
+    """
+    Return the run(state) function of agent `name`.
+
+    scenario  only used by fake agents (see agents/fakes.py)
+    modes     {"profile": "fake", ...}; read from configs/agents.yaml when not given
+    """
+    if name not in WORKER_AGENTS:
+        raise ValueError(f"Unknown agent '{name}'. Known agents: {list(WORKER_AGENTS)}")
+
+    if modes is None:
+        modes = load_yaml("agents.yaml")
+    if name not in modes:
+        raise KeyError(f"configs/agents.yaml has no line for '{name}'")
+
+    mode = modes[name]
+    if mode == "fake":
+        return get_fake(name, scenario)
+    if mode == "real":
+        return _load_real_agent(name)
+    raise ValueError(f"configs/agents.yaml: '{name}' must be 'fake' or 'real', got '{mode}'")
+
+
+def _load_real_agent(name: str) -> Callable[[dict], dict]:
+    """Import agents/<name>/agent.py and return its run function."""
+    module = importlib.import_module(f"agents.{name}.agent")
+    run = getattr(module, "run", None)
+    if not callable(run):
+        raise AttributeError(f"agents/{name}/agent.py must define a function run(state) -> dict")
+    return run
+
+
+
+================================================================================
+FILE: .\graph\session.py
+================================================================================
+
+"""
+session.py  —  start a session, answer the Supervisor's questions, read the result.
+
+The API and scripts/run_session.py use these three functions,
+so they never talk to LangGraph directly.
+
+A session ends in one of two ways:
+    it pauses on a question  -> the functions return the question as a dict {"kind", "text"}
+    it finishes              -> the functions return None
+"""
+
+from langgraph.types import Command
+
+
+def _config(session_id: str) -> dict:
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError("session_id must be a non-empty string")
+    return {"configurable": {"thread_id": session_id}}
+
+
+def start_session(graph, session_id: str, cv_text: str, job_text: str) -> dict | None:
+    """Run a new session until it pauses or finishes. Return the open question, or None."""
+    if not isinstance(cv_text, str) or not isinstance(job_text, str):
+        raise TypeError("cv_text and job_text must be strings")
+
+    first_state = {"session_id": session_id, "cv_text": cv_text, "job_text": job_text, "round": 0}
+    graph.invoke(first_state, _config(session_id))
+    return open_question(graph, session_id)
+
+
+def answer_question(graph, session_id: str, answer: dict) -> dict | None:
+    """Resume a paused session with the user's answer. Return the next question, or None."""
+    if not isinstance(answer, dict):
+        raise TypeError(f"answer must be a dict, got {type(answer).__name__}")
+    if open_question(graph, session_id) is None:
+        raise RuntimeError(f"Session '{session_id}' is not waiting for an answer")
+
+    graph.invoke(Command(resume=answer), _config(session_id))
+    return open_question(graph, session_id)
+
+
+def open_question(graph, session_id: str) -> dict | None:
+    """The question the session is waiting on, or None."""
+    snapshot = graph.get_state(_config(session_id))
+    if not snapshot.interrupts:
+        return None
+    return snapshot.interrupts[0].value
+
+
+def get_session_state(graph, session_id: str) -> dict:
+    """The full state of the session right now."""
+    return graph.get_state(_config(session_id)).values
+
+
+
+================================================================================
+FILE: .\graph\state.py
+================================================================================
+
+"""
+state.py  —  SHARED: the one dictionary every agent reads and writes.
+
+Rule: each key has ONE owner. Only the owner writes it.
+Everyone may read every key.
+"""
+
+import operator
+from typing import Annotated, TypedDict
+
+from schemas.critique import Critique
+from schemas.interview import InterviewTurn
+from schemas.job import GapReport, JobAnalysis
+from schemas.profile import CandidateProfile
+from schemas.resume import TailoredResume
+from schemas.routing import Question
+
+
+class GraphState(TypedDict, total=False):
+    # ---- Inputs (owner: API) ----
+    session_id: str
+    cv_text: str                     # contact block already removed
+    job_text: str
+
+    # ---- Agent outputs (owner: the agent named on the right) ----
+    profile: CandidateProfile | None          # Profile agent
+    job: JobAnalysis | None                   # Job Intel agent
+    gap: GapReport | None                     # fit_check
+    fit_score: float | None                   # fit_check (0 to 100)
+    draft: TailoredResume | None              # Writer
+    critique: Critique | None                 # Critic
+    interview: list[InterviewTurn] | None     # Interview Coach
+
+    # ---- Routing (owner: Supervisor) ----
+    next_steps: list[str]            # where the graph goes next
+    instruction: str | None          # note for the next agent (e.g. the critic's feedback)
+    question: Question | None        # the open question for the user
+    round: int                       # writer rounds done, max 3
+
+    # ---- User answers (owner: Supervisor, written by ask_user) ----
+    cv_confirmed: bool               # user says the unclear CV is fine
+    continue_low_fit: bool           # user wants to tailor even with a low fit
+    approved: bool                   # user approved the tailored CV
+    stopped: bool                    # user ended the session
+
+    # ---- Shared by everyone (add only, never replace) ----
+    events: Annotated[list[dict], operator.add]   # lines for the UI timeline
+
+
+
+================================================================================
+FILE: .\graph\validate.py
+================================================================================
+
+"""
+validate.py  —  SHARED: input checks every agent uses.
+
+A missing key or a wrong type in the state is a bug in OUR code,
+so these helpers RAISE a clear error instead of returning a message.
+"""
+
+
+def require_dict(state, function_name: str) -> dict:
+    """Raise if the state is not a dict. Return it unchanged."""
+    if not isinstance(state, dict):
+        raise TypeError(f"{function_name}() needs the state as a dict, got {type(state).__name__}")
+    return state
+
+
+def require(state: dict, key: str, expected_type: type | tuple[type, ...]):
+    """Return state[key]. Raise a clear error if it is missing, None, or the wrong type."""
+    require_dict(state, "require")
+
+    if state.get(key) is None:
+        raise KeyError(f"The state has no '{key}'. Did the step that writes it run first?")
+
+    value = state[key]
+    if not isinstance(value, expected_type):
+        raise TypeError(
+            f"state['{key}'] must be {_type_name(expected_type)}, got {type(value).__name__}"
+        )
+    return value
+
+
+def _type_name(expected_type: type | tuple[type, ...]) -> str:
+    if isinstance(expected_type, tuple):
+        return " or ".join(t.__name__ for t in expected_type)
+    return expected_type.__name__
+
+
+
+================================================================================
+FILE: .\schemas\__init__.py
+================================================================================
+
+"""
+schemas/  —  SHARED: the contracts between the six agents.
+
+Each file describes what one agent puts in the state.
+Changing a schema needs approval from every owner it affects.
+"""
+
+
+
+================================================================================
+FILE: .\schemas\base.py
+================================================================================
+
+"""
+base.py  —  the parent class of every schema.
+
+extra="forbid" means: an unknown field is an error, not silently ignored.
+Groq's strict mode needs this for every schema an LLM fills (spec, section 9.4).
+"""
+
+from pydantic import BaseModel, ConfigDict
+
+
+class StrictBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+
+================================================================================
+FILE: .\schemas\critique.py
+================================================================================
+
+"""
+critique.py  —  output of the Critic agent (Member 5).
+
+passed = True only when there are zero unsupported claims
+and the Match Score is high enough.
+"""
+
+from typing import Literal
+
+from pydantic import Field
+
+from schemas.base import StrictBase
+
+
+class ClaimCheck(StrictBase):
+    bullet_text: str
+    verdict: Literal["supported", "partial", "unsupported"]
+    reason: str
+
+
+class Critique(StrictBase):
+    match_score: float = Field(ge=0, le=100)
+    score_breakdown: dict[str, float]
+    claim_checks: list[ClaimCheck]
+    feedback: list[str]                        # numbered notes for the Writer
+    passed: bool
+
+
+
+================================================================================
+FILE: .\schemas\interview.py
+================================================================================
+
+"""
+interview.py  —  output of the Interview Coach agent (Member 6).
+
+One InterviewTurn = one question, the candidate's answer, and its score.
+"""
+
+from typing import Literal
+
+from pydantic import Field
+
+from schemas.base import StrictBase
+
+
+class AnswerScore(StrictBase):
+    relevance: int = Field(ge=1, le=5)
+    depth: int = Field(ge=1, le=5)
+    structure: int = Field(ge=1, le=5)        # STAR structure
+    evidence: int = Field(ge=1, le=5)
+    feedback: str
+    better_answer_outline: list[str]
+
+
+class InterviewTurn(StrictBase):
+    question: str
+    kind: Literal["technical", "behavioral", "role"]
+    answer: str | None
+    follow_up: str | None
+    score: AnswerScore | None                  # None until the answer is scored
+
+
+
+================================================================================
+FILE: .\schemas\job.py
+================================================================================
+
+"""
+job.py  —  output of the Job Intelligence agent (Member 3) and of fit_check.
+
+JobAnalysis = what the job asks for.
+GapReport   = what the candidate has, partly has, and misses.
+"""
+
+from typing import Literal
+
+from schemas.base import StrictBase
+
+
+class SkillRequirement(StrictBase):
+    raw: str                                   # as written in the job post
+    esco_id: str | None
+    label: str | None
+    importance: Literal["must", "nice", "implied"]
+
+
+class JobAnalysis(StrictBase):
+    is_valid_job_post: bool
+    title: str
+    seniority: Literal["intern", "junior", "mid", "senior", "lead"]
+    min_years: int | None
+    requirements: list[SkillRequirement]
+    responsibilities: list[str]
+
+
+class LearningItem(StrictBase):
+    skill: str
+    suggestion: str                            # how to learn it
+
+
+class GapReport(StrictBase):
+    matched: list[str]
+    partial: list[str]
+    missing: list[str]
+    learning_plan: list[LearningItem]
+
+
+
+================================================================================
+FILE: .\schemas\profile.py
+================================================================================
+
+"""
+profile.py  —  output of the Profile agent (Member 2): the CV as structured data.
+
+Every bullet has an ID (for example "exp1_b2"), so the Writer can link
+each new bullet to the original line it came from.
+"""
+
+from pydantic import Field
+
+from schemas.base import StrictBase
+
+
+class Bullet(StrictBase):
+    id: str                       # e.g. "exp1_b2"
+    text: str
+
+
+class Experience(StrictBase):
+    id: str                       # e.g. "exp1"
+    title: str
+    organization: str
+    start: str | None             # "2024-03"
+    end: str | None               # None means "present"
+    bullets: list[Bullet]
+
+
+class Education(StrictBase):
+    id: str
+    degree: str
+    institution: str
+    start: str | None
+    end: str | None
+
+
+class Skill(StrictBase):
+    raw: str                      # as written in the CV
+    esco_id: str | None           # None means "not mapped yet"
+    label: str | None             # the standard name
+    evidence_ids: list[str]       # bullets that prove this skill
+
+
+class CandidateProfile(StrictBase):
+    headline: str | None
+    summary: str | None
+    experiences: list[Experience]
+    projects: list[Experience]
+    education: list[Education]
+    skills: list[Skill]
+    certifications: list[str]
+    parse_confidence: float = Field(ge=0, le=1)   # 0 = unreadable, 1 = perfect
+
+
+
+================================================================================
+FILE: .\schemas\resume.py
+================================================================================
+
+"""
+resume.py  —  output of the Resume Writer agent (Member 4).
+
+The zero-fabrication rule: every bullet must point to at least one
+original bullet in the CandidateProfile (source_ids).
+"""
+
+from pydantic import field_validator
+
+from schemas.base import StrictBase
+
+
+class TailoredBullet(StrictBase):
+    text: str
+    source_ids: list[str]
+
+    @field_validator("source_ids")
+    @classmethod
+    def must_have_a_source(cls, source_ids: list[str]) -> list[str]:
+        # Checked in Python, not with min_length, because Groq's strict mode
+        # does not support size limits (spec, section 9.4).
+        if not source_ids:
+            raise ValueError("every tailored bullet needs at least one source_id")
+        return source_ids
+
+
+class TailoredSection(StrictBase):
+    title: str                                 # e.g. "Experience"
+    bullets: list[TailoredBullet]
+
+
+class TailoredResume(StrictBase):
+    version: int                               # 1, 2, 3: one per writer round
+    summary: TailoredBullet
+    sections: list[TailoredSection]
+
+
+
+================================================================================
+FILE: .\schemas\routing.py
+================================================================================
+
+"""
+routing.py  —  output of the Supervisor agent (Member 1).
+
+RoutingDecision = where the graph goes next, and why.
+"""
+
+from typing import Literal
+
+from pydantic import model_validator
+
+from schemas.base import StrictBase
+
+# Every place the Supervisor may send the session. Nothing else is allowed,
+# so a prompt injection inside a CV can never invent a new route.
+NextStep = Literal[
+    "profile", "job_intel", "fit_check", "writer", "critic", "ask_user", "interview", "end",
+]
+
+# The questions the Supervisor may ask the user.
+QuestionKind = Literal["fix_input", "not_a_job", "unclear_cv", "low_fit", "approve"]
+
+
+class Question(StrictBase):
+    kind: QuestionKind
+    text: str                                  # shown to the user
+
+
+class RoutingDecision(StrictBase):
+    next_steps: list[NextStep]                 # more than one = run in parallel
+    reason: str                                # shown on the UI timeline
+    instruction: str | None = None             # extra note for the next agent (e.g. critic feedback)
+    question: Question | None = None           # needed when next_steps is ["ask_user"]
+
+    @model_validator(mode="after")
+    def check_consistency(self) -> "RoutingDecision":
+        if not self.next_steps:
+            raise ValueError("next_steps cannot be empty")
+        if len(self.next_steps) != len(set(self.next_steps)):
+            raise ValueError(f"next_steps has duplicates: {self.next_steps}")
+
+        asks_user = "ask_user" in self.next_steps
+        if asks_user and self.question is None:
+            raise ValueError("a decision that goes to 'ask_user' needs a question")
+        if not asks_user and self.question is not None:
+            raise ValueError("only a decision that goes to 'ask_user' may carry a question")
+        if (asks_user or "end" in self.next_steps) and len(self.next_steps) > 1:
+            raise ValueError("'ask_user' and 'end' cannot run in parallel with other steps")
+        return self
+
+
+
+================================================================================
+FILE: .\scripts\__init__.py
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\scripts\run_session.py
+================================================================================
+
+"""
+run_session.py  —  run one full session in the terminal (owner: Member 1).
+
+It uses the sample CV and job post, answers every question automatically,
+and prints the timeline of what each agent did.
+
+Run it from the project root:
+    python -m scripts.run_session
+    python -m scripts.run_session --scenario critic_rejects_once
+    python -m scripts.run_session --scenario low_fit --cv my_cv.pdf --job my_job.txt
+"""
+
+import argparse
+
+from agents.fakes import SCENARIOS
+from graph.builder import build_graph
+from graph.session import answer_question, get_session_state, start_session
+from tools.document_parser import load_cv, load_job
+
+# The answer this script gives to each kind of question
+AUTO_ANSWERS = {
+    "fix_input": {"stop": True},       # we cannot invent a new CV, so we stop
+    "not_a_job": {"stop": True},
+    "unclear_cv": {"confirmed": True},
+    "low_fit": {"continue": True},
+    "approve": {"approved": True},
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run one CareerCrew session with the fake agents.")
+    parser.add_argument("--scenario", default="happy", choices=SCENARIOS)
+    parser.add_argument("--cv", default="data/samples/synthetic_cv_01.pdf")
+    parser.add_argument("--job", default="data/samples/job_01.txt")
+    args = parser.parse_args()
+
+    graph = build_graph(scenario=args.scenario)
+    session_id = f"demo-{args.scenario}"
+
+    question = start_session(graph, session_id, load_cv(args.cv), load_job(args.job))
+    while question is not None:
+        answer = AUTO_ANSWERS[question["kind"]]
+        print(f"\n  QUESTION ({question['kind']}): {question['text']}")
+        print(f"  ANSWER: {answer}\n")
+        question = answer_question(graph, session_id, answer)
+
+    state = get_session_state(graph, session_id)
+    print(f"\nTimeline ({args.scenario}):")
+    for number, line in enumerate(state["events"], start=1):
+        print(f"  {number:>2}. [{line['agent']:<10}] {line['message']}")
+
+    print("\nResult:")
+    print(f"  fit score : {state.get('fit_score')}")
+    print(f"  rounds    : {state.get('round')}")
+    print(f"  approved  : {state.get('approved', False)}")
+    print(f"  stopped   : {state.get('stopped', False)}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+================================================================================
+FILE: .\tests\__init__.py
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\tests\helpers.py
+================================================================================
+
+"""
+helpers.py  —  build test states from the fixtures, so every test stays short.
+
+Each make_*() function returns a real schema object. Pass keyword arguments
+to change a field, for example make_profile(parse_confidence=0.3).
+"""
+
+from agents.fakes import load_fixture
+from config import ROOT
+from schemas.critique import Critique
+from schemas.interview import InterviewTurn
+from schemas.job import GapReport, JobAnalysis
+from schemas.profile import CandidateProfile
+from schemas.resume import TailoredResume
+from tools.document_parser import load_cv, load_job
+
+CV_TEXT = load_cv(ROOT / "data" / "samples" / "synthetic_cv_01.pdf")
+JOB_TEXT = load_job(ROOT / "data" / "samples" / "job_01.txt")
+
+
+def make_profile(**changes) -> CandidateProfile:
+    return CandidateProfile(**load_fixture("profile")).model_copy(update=changes)
+
+
+def make_job(**changes) -> JobAnalysis:
+    return JobAnalysis(**load_fixture("job")).model_copy(update=changes)
+
+
+def make_gap() -> GapReport:
+    return GapReport(**load_fixture("gap"))
+
+
+def make_draft() -> TailoredResume:
+    return TailoredResume(**load_fixture("draft"))
+
+
+def make_critique(passed: bool) -> Critique:
+    return Critique(**load_fixture("critique_pass" if passed else "critique_fail"))
+
+
+def make_interview() -> list[InterviewTurn]:
+    return [InterviewTurn(**turn) for turn in load_fixture("interview")]
+
+
+# Each helper adds its defaults FIRST, so a value passed by the test always wins.
+
+def inputs_state(**changes) -> dict:
+    """A state with only the inputs, as the API creates it."""
+    return {"cv_text": CV_TEXT, "job_text": JOB_TEXT, "round": 0, **changes}
+
+
+def analyzed_state(**changes) -> dict:
+    """Profile and Job Intel are done."""
+    return inputs_state(**{"profile": make_profile(), "job": make_job(), **changes})
+
+
+def ready_to_write_state(**changes) -> dict:
+    """fit_check is done, with a good fit score."""
+    return analyzed_state(**{"gap": make_gap(), "fit_score": 74.0, **changes})
+
+
+def drafted_state(round_number: int = 1, **changes) -> dict:
+    """The Writer made a draft; the Critic did not review it yet."""
+    return ready_to_write_state(**{"draft": make_draft(), "round": round_number, **changes})
+
+
+def reviewed_state(passed: bool, round_number: int = 1, **changes) -> dict:
+    """The Critic reviewed the draft."""
+    return drafted_state(round_number, **{"critique": make_critique(passed), **changes})
+
+
+
+================================================================================
+FILE: .\tests\test_actions.py
+================================================================================
+
+"""Tests for agents/supervisor/actions.py: route_to() and apply_answer()."""
+
+import pytest
+
+from agents.supervisor.actions import apply_answer, route_to
+from agents.supervisor.router import ask, go
+from tests.helpers import reviewed_state
+
+
+def test_route_to_writer_starts_a_new_round_and_clears_the_review():
+    update = route_to(reviewed_state(passed=False, round_number=1), go("writer", "retry", "fix bullet 2"))
+    assert update["next_steps"] == ["writer"]
+    assert update["round"] == 2
+    assert update["critique"] is None
+    assert update["instruction"] == "fix bullet 2"
+
+
+def test_route_to_other_step_keeps_round_and_review():
+    update = route_to(reviewed_state(passed=True), go("interview", "go"))
+    assert "round" not in update
+    assert "critique" not in update
+
+
+def test_route_to_writes_the_question_and_a_timeline_event():
+    update = route_to({}, ask("approve", "Approve?", reason="ask"))
+    assert update["question"].kind == "approve"
+    assert update["events"] == [{"agent": "supervisor", "message": "ask"}]
+
+
+def test_route_to_validates_input():
+    with pytest.raises(TypeError):
+        route_to({}, {"next_steps": ["writer"]})
+
+
+def test_yes_answers_set_their_flag():
+    assert apply_answer("approve", {"approved": True}) == {"approved": True}
+    assert apply_answer("low_fit", {"continue": True}) == {"continue_low_fit": True}
+    assert apply_answer("unclear_cv", {"confirmed": True}) == {"cv_confirmed": True}
+
+
+def test_no_or_stop_ends_the_session():
+    assert apply_answer("approve", {"approved": False}) == {"stopped": True}
+    assert apply_answer("fix_input", {"stop": True}) == {"stopped": True}
+
+
+def test_new_text_clears_old_results():
+    update = apply_answer("not_a_job", {"job_text": "new job post"})
+    assert update["job_text"] == "new job post"
+    assert update["job"] is None
+    assert update["round"] == 0
+
+
+def test_bad_answers_raise():
+    with pytest.raises(TypeError):
+        apply_answer("approve", "yes")
+    with pytest.raises(ValueError, match="approved"):
+        apply_answer("approve", {"approved": "yes"})
+    with pytest.raises(ValueError, match="cv_text"):
+        apply_answer("fix_input", {})
+    with pytest.raises(TypeError):
+        apply_answer("fix_input", {"cv_text": 42})
+    with pytest.raises(ValueError, match="Unknown question"):
+        apply_answer("hello", {})
+
+
+
+================================================================================
+FILE: .\tests\test_checks.py
+================================================================================
+
+"""Tests for agents/supervisor/checks.py: user problems return a message, our bugs raise."""
+
+import pytest
+
+from agents.supervisor.checks import (
+    count_job_keywords,
+    cv_is_clear,
+    fit_is_high_enough,
+    is_english,
+    job_is_real,
+    run_input_checks,
+)
+from tests.helpers import analyzed_state, inputs_state, make_job, make_profile
+
+
+def test_sample_files_pass_all_input_checks():
+    assert run_input_checks(inputs_state()) is None
+
+
+def test_empty_cv_asks_for_a_text_pdf():
+    assert "text-based PDF" in run_input_checks(inputs_state(cv_text=""))
+
+
+def test_arabic_cv_is_rejected():
+    assert "English" in run_input_checks(inputs_state(cv_text="سيرة ذاتية " * 50))
+
+
+def test_short_job_text_is_rejected():
+    assert "too short" in run_input_checks(inputs_state(job_text="Python job"))
+
+
+def test_long_job_text_is_rejected():
+    assert "too long" in run_input_checks(inputs_state(job_text="job skills " * 2000))
+
+
+def test_text_that_is_not_a_job_is_rejected():
+    assert "does not look like a job post" in run_input_checks(inputs_state(job_text="I like pizza and football. " * 20))
+
+
+def test_missing_key_is_a_bug_and_raises():
+    with pytest.raises(KeyError, match="job_text"):
+        run_input_checks({"cv_text": "x" * 300})
+
+
+def test_wrong_type_is_a_bug_and_raises():
+    with pytest.raises(TypeError):
+        run_input_checks(inputs_state(cv_text=123))
+
+
+def test_pure_functions_validate_their_input():
+    assert is_english("Hello world")
+    assert count_job_keywords("Requirements and skills") == 2
+    with pytest.raises(TypeError):
+        is_english(None)
+    with pytest.raises(TypeError):
+        count_job_keywords(42)
+
+
+def test_after_agent_checks():
+    assert job_is_real(analyzed_state()) is None
+    assert job_is_real(analyzed_state(job=make_job(is_valid_job_post=False))) is not None
+
+    assert cv_is_clear(analyzed_state()) is None
+    assert cv_is_clear(analyzed_state(profile=make_profile(parse_confidence=0.3))) is not None
+
+    assert fit_is_high_enough({"fit_score": 74.0}) is None
+    assert "20/100" in fit_is_high_enough({"fit_score": 20.0})
+
+
+
+================================================================================
+FILE: .\tests\test_contracts.py
+================================================================================
+
+"""
+Contract tests: every fixture still matches its schema, and the schemas reject bad data.
+If one of these fails, a schema changed and the team must agree on it.
+"""
+
+import pytest
+from pydantic import ValidationError
+
+from agents.fakes import load_fixture
+from schemas.critique import Critique
+from schemas.interview import InterviewTurn
+from schemas.job import GapReport, JobAnalysis
+from schemas.profile import CandidateProfile
+from schemas.resume import TailoredBullet, TailoredResume
+from schemas.routing import Question, RoutingDecision
+
+
+@pytest.mark.parametrize(
+    "fixture, schema",
+    [
+        ("profile", CandidateProfile),
+        ("job", JobAnalysis),
+        ("gap", GapReport),
+        ("draft", TailoredResume),
+        ("critique_pass", Critique),
+        ("critique_fail", Critique),
+    ],
+)
+def test_fixture_matches_schema(fixture, schema):
+    schema(**load_fixture(fixture))
+
+
+def test_interview_fixture_matches_schema():
+    turns = [InterviewTurn(**turn) for turn in load_fixture("interview")]
+    assert turns
+
+
+def test_unknown_field_is_rejected():
+    data = load_fixture("profile") | {"name": "Sara"}     # contact data must never be in the profile
+    with pytest.raises(ValidationError):
+        CandidateProfile(**data)
+
+
+def test_bullet_without_source_is_rejected():
+    with pytest.raises(ValidationError, match="source_id"):
+        TailoredBullet(text="Led a team of 10.", source_ids=[])
+
+
+def test_parse_confidence_must_be_between_0_and_1():
+    with pytest.raises(ValidationError):
+        CandidateProfile(**(load_fixture("profile") | {"parse_confidence": 1.5}))
+
+
+def test_routing_decision_rejects_unknown_step():
+    with pytest.raises(ValidationError):
+        RoutingDecision(next_steps=["hack_the_score"], reason="injected")
+
+
+def test_ask_user_needs_a_question():
+    with pytest.raises(ValidationError, match="needs a question"):
+        RoutingDecision(next_steps=["ask_user"], reason="x")
+
+
+def test_only_ask_user_carries_a_question():
+    with pytest.raises(ValidationError, match="only a decision"):
+        RoutingDecision(next_steps=["writer"], reason="x", question=Question(kind="approve", text="?"))
+
+
+def test_end_cannot_run_in_parallel():
+    with pytest.raises(ValidationError, match="cannot run in parallel"):
+        RoutingDecision(next_steps=["end", "writer"], reason="x")
+
+
+
+================================================================================
+FILE: .\tests\test_fit_check.py
+================================================================================
+
+"""Tests for graph/fit_check.py (the temporary fit score)."""
+
+import pytest
+
+from graph import fit_check
+from tests.helpers import analyzed_state, make_job, make_profile
+
+
+def test_sample_cv_and_job_give_the_expected_score():
+    update = fit_check.run(analyzed_state())
+    # must: 7 of 8 matched (A/B testing missing); nice: 2 of 6 (FastAPI, Git)
+    # 100 x (0.75 x 7/8 + 0.25 x 2/6) = 74.0
+    assert update["fit_score"] == 74.0
+    assert "A/B testing" in update["gap"].missing
+    assert "Python" in update["gap"].matched
+
+
+def test_no_skills_gives_zero():
+    assert fit_check.run(analyzed_state(profile=make_profile(skills=[])))["fit_score"] == 0.0
+
+
+def test_job_without_requirements_gives_full_score():
+    assert fit_check.run(analyzed_state(job=make_job(requirements=[])))["fit_score"] == 100.0
+
+
+def test_missing_profile_raises():
+    with pytest.raises(KeyError, match="profile"):
+        fit_check.run({"job": make_job()})
+
+
+
+================================================================================
+FILE: .\tests\test_graph.py
+================================================================================
+
+"""
+Full sessions with the fake agents: one test per scenario.
+These prove the agents are linked correctly, from START to END.
+"""
+
+import pytest
+
+from graph.builder import build_graph
+from graph.session import answer_question, get_session_state, start_session
+from tests.helpers import CV_TEXT, JOB_TEXT
+
+
+def start(scenario: str) -> tuple:
+    graph = build_graph(scenario=scenario)
+    question = start_session(graph, scenario, CV_TEXT, JOB_TEXT)
+    return graph, question
+
+
+def agents_that_ran(graph, session_id: str) -> list[str]:
+    return [line["agent"] for line in get_session_state(graph, session_id)["events"] if line["agent"] != "supervisor"]
+
+
+def test_happy_path_runs_from_start_to_end():
+    graph, question = start("happy")
+    assert question["kind"] == "approve"
+
+    assert answer_question(graph, "happy", {"approved": True}) is None      # finished
+
+    state = get_session_state(graph, "happy")
+    assert state["round"] == 1
+    assert state["fit_score"] == 74.0
+    assert len(state["interview"]) == 2
+    ran = agents_that_ran(graph, "happy")
+    assert set(ran[:2]) == {"profile", "job_intel"}                        # ran in parallel
+    assert ran[2:] == ["fit_check", "writer", "critic", "user", "interview"]
+
+
+def test_not_a_job_pauses_and_can_stop():
+    graph, question = start("not_a_job")
+    assert question["kind"] == "not_a_job"
+
+    assert answer_question(graph, "not_a_job", {"stop": True}) is None
+    state = get_session_state(graph, "not_a_job")
+    assert state["stopped"] is True
+    assert state.get("draft") is None                                      # the writer never ran
+
+
+def test_unclear_cv_continues_after_the_user_confirms():
+    graph, question = start("unclear_cv")
+    assert question["kind"] == "unclear_cv"
+
+    question = answer_question(graph, "unclear_cv", {"confirmed": True})
+    assert question["kind"] == "approve"
+
+
+def test_low_fit_asks_then_tailors_anyway():
+    graph, question = start("low_fit")
+    assert question["kind"] == "low_fit"
+
+    question = answer_question(graph, "low_fit", {"continue": True})
+    assert question["kind"] == "approve"
+
+
+def test_low_fit_can_stop():
+    graph, _ = start("low_fit")
+    assert answer_question(graph, "low_fit", {"continue": False}) is None
+    assert get_session_state(graph, "low_fit")["stopped"] is True
+
+
+def test_critic_rejects_once_then_accepts():
+    graph, question = start("critic_rejects_once")
+    assert question["kind"] == "approve"
+    state = get_session_state(graph, "critic_rejects_once")
+    assert state["round"] == 2
+    assert state["critique"].passed is True
+
+
+def test_critic_rejects_three_times_then_asks_the_user():
+    graph, question = start("critic_rejects_always")
+    assert question["kind"] == "approve"
+    assert "still has notes" in question["text"]
+
+    state = get_session_state(graph, "critic_rejects_always")
+    assert state["round"] == 3                                             # stopped at the limit
+    assert agents_that_ran(graph, "critic_rejects_always").count("writer") == 3
+
+
+def test_answer_without_open_question_raises():
+    graph, _ = start("happy")
+    answer_question(graph, "happy", {"approved": True})
+    with pytest.raises(RuntimeError, match="not waiting"):
+        answer_question(graph, "happy", {"approved": True})
+
+
+
+================================================================================
+FILE: .\tests\test_phase.py
+================================================================================
+
+"""Tests for agents/supervisor/phase.py: one test per phase."""
+
+import pytest
+
+from agents.supervisor.phase import (
+    ANALYZED,
+    DONE,
+    DRAFTED,
+    INTERVIEWING,
+    PASSED,
+    READY_TO_WRITE,
+    REJECTED,
+    START,
+    detect_phase,
+)
+from tests.helpers import (
+    analyzed_state,
+    drafted_state,
+    inputs_state,
+    make_interview,
+    make_profile,
+    ready_to_write_state,
+    reviewed_state,
+)
+
+
+def test_phases_in_order():
+    assert detect_phase(inputs_state()) == START
+    assert detect_phase(inputs_state(profile=make_profile())) == START
+    assert detect_phase(analyzed_state()) == ANALYZED
+    assert detect_phase(ready_to_write_state()) == READY_TO_WRITE
+    assert detect_phase(drafted_state()) == DRAFTED
+    assert detect_phase(reviewed_state(passed=True)) == PASSED
+    assert detect_phase(reviewed_state(passed=False)) == REJECTED
+
+
+def test_draft_sent_back_to_writer_is_drafted_again():
+    assert detect_phase(reviewed_state(passed=False, critique=None)) == DRAFTED
+
+
+def test_interview_phases():
+    turns = make_interview()
+    assert detect_phase(reviewed_state(passed=True, interview=turns)) == DONE
+
+    unscored = [turns[0].model_copy(update={"score": None})]
+    assert detect_phase(reviewed_state(passed=True, interview=unscored)) == INTERVIEWING
+
+
+def test_bad_values_raise():
+    with pytest.raises(TypeError):
+        detect_phase("not a state")
+    with pytest.raises(TypeError, match="Critique"):
+        detect_phase(drafted_state(critique="looks good"))
+    with pytest.raises(TypeError, match="InterviewTurn"):
+        detect_phase(reviewed_state(passed=True, interview=["question 1"]))
+
+
+
+================================================================================
+FILE: .\tests\test_registry.py
+================================================================================
+
+"""Tests for graph/registry.py and agents/fakes.py."""
+
+import pytest
+
+from agents.fakes import get_fake
+from graph.registry import get_agent
+from tests.helpers import inputs_state
+
+ALL_FAKE = {"profile": "fake", "job_intel": "fake", "writer": "fake", "critic": "fake", "interview": "fake"}
+
+
+def test_fake_mode_returns_a_working_fake():
+    run = get_agent("profile", modes=ALL_FAKE)
+    update = run(inputs_state())
+    assert set(update) == {"profile", "events"}          # only the keys it owns
+
+
+def test_fake_checks_its_input_like_the_real_agent():
+    with pytest.raises(KeyError, match="cv_text"):
+        get_fake("profile")({})
+
+
+def test_unknown_agent_raises():
+    with pytest.raises(ValueError, match="Unknown agent"):
+        get_agent("hacker", modes=ALL_FAKE)
+
+
+def test_bad_mode_raises():
+    with pytest.raises(ValueError, match="'fake' or 'real'"):
+        get_agent("profile", modes=ALL_FAKE | {"profile": "maybe"})
+
+
+def test_real_agent_that_does_not_exist_yet_raises():
+    with pytest.raises(ModuleNotFoundError):
+        get_agent("profile", modes=ALL_FAKE | {"profile": "real"})
+
+
+def test_unknown_scenario_raises():
+    with pytest.raises(ValueError, match="scenario"):
+        get_fake("profile", scenario="everything_breaks")
+
+
+
+================================================================================
+FILE: .\tests\test_router.py
+================================================================================
+
+"""
+Tests for agents/supervisor/router.py: one test per row of the decision table.
+"""
+
+import pytest
+
+from agents.supervisor.router import MAX_ROUNDS, decide
+from tests.helpers import (
+    analyzed_state,
+    drafted_state,
+    inputs_state,
+    make_interview,
+    make_job,
+    make_profile,
+    ready_to_write_state,
+    reviewed_state,
+)
+
+
+def asks(state: dict) -> str:
+    """Return the kind of question the Supervisor asks, and check it really asks."""
+    decision = decide(state)
+    assert decision.next_steps == ["ask_user"]
+    return decision.question.kind
+
+
+def goes_to(state: dict) -> list[str]:
+    return decide(state).next_steps
+
+
+def test_stopped_session_ends():
+    assert goes_to(inputs_state(stopped=True)) == ["end"]
+
+
+def test_bad_input_asks_the_user_to_fix_it():
+    assert asks(inputs_state(cv_text="")) == "fix_input"
+
+
+def test_start_runs_profile_and_job_intel_in_parallel():
+    assert goes_to(inputs_state()) == ["profile", "job_intel"]
+
+
+def test_start_runs_only_the_missing_agent():
+    assert goes_to(inputs_state(profile=make_profile())) == ["job_intel"]
+
+
+def test_not_a_real_job_asks_the_user():
+    assert asks(analyzed_state(job=make_job(is_valid_job_post=False))) == "not_a_job"
+
+
+def test_unclear_cv_asks_the_user():
+    assert asks(analyzed_state(profile=make_profile(parse_confidence=0.3))) == "unclear_cv"
+
+
+def test_unclear_cv_confirmed_goes_on():
+    assert goes_to(analyzed_state(profile=make_profile(parse_confidence=0.3), cv_confirmed=True)) == ["fit_check"]
+
+
+def test_no_gap_runs_fit_check():
+    assert goes_to(analyzed_state()) == ["fit_check"]
+
+
+def test_low_fit_asks_the_user():
+    assert asks(ready_to_write_state(fit_score=20.0)) == "low_fit"
+
+
+def test_low_fit_with_user_ok_goes_to_writer():
+    assert goes_to(ready_to_write_state(fit_score=20.0, continue_low_fit=True)) == ["writer"]
+
+
+def test_good_fit_goes_to_writer():
+    assert goes_to(ready_to_write_state()) == ["writer"]
+
+
+def test_draft_goes_to_critic():
+    assert goes_to(drafted_state()) == ["critic"]
+
+
+def test_rejected_draft_goes_back_to_writer_with_feedback():
+    decision = decide(reviewed_state(passed=False, round_number=1))
+    assert decision.next_steps == ["writer"]
+    assert "Remove the A/B testing claim" in decision.instruction
+
+
+def test_rejected_at_last_round_asks_for_approval():
+    decision = decide(reviewed_state(passed=False, round_number=MAX_ROUNDS))
+    assert decision.next_steps == ["ask_user"]
+    assert decision.question.kind == "approve"
+    assert "still has notes" in decision.question.text
+
+
+def test_passed_draft_asks_for_approval():
+    assert asks(reviewed_state(passed=True)) == "approve"
+
+
+def test_approved_cv_starts_the_interview():
+    assert goes_to(reviewed_state(passed=True, approved=True)) == ["interview"]
+
+
+def test_finished_interview_ends():
+    assert goes_to(reviewed_state(passed=True, approved=True, interview=make_interview())) == ["end"]
+
+
+def test_bad_state_raises():
+    with pytest.raises(TypeError):
+        decide(None)
+    with pytest.raises(ValueError, match="round"):
+        decide(inputs_state(round=MAX_ROUNDS + 1))
+
+
+
+================================================================================
+FILE: .\tests\fixtures\critique_fail.json
+================================================================================
+
+{
+  "match_score": 76.0,
+  "score_breakdown": {"must": 0.875, "nice": 0.333, "semantic": 0.68, "seniority": 1.0, "format": 1.0},
+  "claim_checks": [
+    {"bullet_text": "Analyzed 2 million payment transactions with Python, Pandas and SQL at Fawry.", "verdict": "supported", "reason": "Matches exp1_b1."},
+    {"bullet_text": "Ran A/B tests to measure the churn model's impact.", "verdict": "unsupported", "reason": "No bullet in the CV mentions A/B tests."}
+  ],
+  "feedback": [
+    "1. Remove the A/B testing claim: it is not in the original CV.",
+    "2. Put the BERT project first: it matches the NLP requirement."
+  ],
+  "passed": false
+}
+
+
+
+================================================================================
+FILE: .\tests\fixtures\critique_pass.json
+================================================================================
+
+{
+  "match_score": 78.5,
+  "score_breakdown": {"must": 0.875, "nice": 0.333, "semantic": 0.71, "seniority": 1.0, "format": 1.0},
+  "claim_checks": [
+    {"bullet_text": "Analyzed 2 million payment transactions with Python, Pandas and SQL at Fawry.", "verdict": "supported", "reason": "Matches exp1_b1."},
+    {"bullet_text": "Built a Scikit-learn churn model that reached 0.81 F1 on the test set.", "verdict": "supported", "reason": "Matches exp1_b2."},
+    {"bullet_text": "Fine-tuned BERT in PyTorch on 40,000 Arabic reviews, reaching 88% accuracy.", "verdict": "supported", "reason": "Matches proj1_b1."}
+  ],
+  "feedback": [],
+  "passed": true
+}
+
+
+
+================================================================================
+FILE: .\tests\fixtures\draft.json
+================================================================================
+
+{
+  "version": 1,
+  "summary": {
+    "text": "Computer science graduate who builds machine learning and NLP models with Python, Pandas, SQL and PyTorch.",
+    "source_ids": ["exp1_b1", "proj1_b1"]
+  },
+  "sections": [
+    {
+      "title": "Experience",
+      "bullets": [
+        {"text": "Analyzed 2 million payment transactions with Python, Pandas and SQL at Fawry.", "source_ids": ["exp1_b1"]},
+        {"text": "Built a Scikit-learn churn model that reached 0.81 F1 on the test set.", "source_ids": ["exp1_b2"]},
+        {"text": "Presented weekly findings to the product team with Power BI dashboards.", "source_ids": ["exp1_b3"]}
+      ]
+    },
+    {
+      "title": "Projects",
+      "bullets": [
+        {"text": "Fine-tuned BERT in PyTorch on 40,000 Arabic reviews, reaching 88% accuracy.", "source_ids": ["proj1_b1"]},
+        {"text": "Served the sentiment model as a REST API with FastAPI.", "source_ids": ["proj1_b2"]},
+        {"text": "Built a collaborative filtering recommender with Scikit-learn.", "source_ids": ["proj2_b1"]}
+      ]
+    }
+  ]
+}
+
+
+
+================================================================================
+FILE: .\tests\fixtures\gap.json
+================================================================================
+
+{
+  "matched": ["Python", "SQL", "Pandas", "Scikit-learn", "PyTorch", "BERT", "Power BI", "FastAPI", "Git"],
+  "partial": [],
+  "missing": ["A/B testing", "LangChain", "Docker", "PySpark", "AWS"],
+  "learning_plan": [
+    {"skill": "A/B testing", "suggestion": "Design and analyze one A/B test on a public dataset and add it to your projects."}
+  ]
+}
+
+
+
+================================================================================
+FILE: .\tests\fixtures\interview.json
+================================================================================
+
+[
+  {
+    "question": "How did you handle class imbalance in your churn model?",
+    "kind": "technical",
+    "answer": "I used class weights in Scikit-learn and checked F1 instead of accuracy.",
+    "follow_up": null,
+    "score": {
+      "relevance": 5,
+      "depth": 3,
+      "structure": 4,
+      "evidence": 4,
+      "feedback": "Good choice of metric. Explain why class weights beat oversampling here.",
+      "better_answer_outline": ["The imbalance ratio", "Why F1, not accuracy", "Class weights vs. oversampling", "The final F1 of 0.81"]
+    }
+  },
+  {
+    "question": "Tell me about a time you explained results to a non-technical team.",
+    "kind": "behavioral",
+    "answer": "At Fawry I presented weekly Power BI dashboards to the product team.",
+    "follow_up": "What decision did the team take from one of those dashboards?",
+    "score": {
+      "relevance": 4,
+      "depth": 2,
+      "structure": 2,
+      "evidence": 3,
+      "feedback": "Use the STAR structure and name one concrete result.",
+      "better_answer_outline": ["Situation: weekly product meeting", "Task: explain churn drivers", "Action: one clear dashboard", "Result: the decision it led to"]
+    }
+  }
+]
+
+
+
+================================================================================
+FILE: .\tests\fixtures\job.json
+================================================================================
+
+{
+  "is_valid_job_post": true,
+  "title": "Junior Data Scientist",
+  "seniority": "junior",
+  "min_years": 0,
+  "requirements": [
+    {"raw": "Strong programming skills in Python", "esco_id": null, "label": "Python", "importance": "must"},
+    {"raw": "solid SQL", "esco_id": null, "label": "SQL", "importance": "must"},
+    {"raw": "Hands-on experience with Pandas", "esco_id": null, "label": "Pandas", "importance": "must"},
+    {"raw": "Hands-on experience with Scikit-learn", "esco_id": null, "label": "Scikit-learn", "importance": "must"},
+    {"raw": "at least one deep learning framework (PyTorch or TensorFlow)", "esco_id": null, "label": "PyTorch", "importance": "must"},
+    {"raw": "transformer models such as BERT", "esco_id": null, "label": "BERT", "importance": "must"},
+    {"raw": "hands-on experience running and analyzing A/B tests", "esco_id": null, "label": "A/B testing", "importance": "must"},
+    {"raw": "data visualization tools such as Power BI or Plotly", "esco_id": null, "label": "Power BI", "importance": "must"},
+    {"raw": "LLM applications with LangChain or LlamaIndex", "esco_id": null, "label": "LangChain", "importance": "nice"},
+    {"raw": "serving models with FastAPI or Flask", "esco_id": null, "label": "FastAPI", "importance": "nice"},
+    {"raw": "using Docker", "esco_id": null, "label": "Docker", "importance": "nice"},
+    {"raw": "Apache Spark (PySpark)", "esco_id": null, "label": "PySpark", "importance": "nice"},
+    {"raw": "cloud ML platforms, preferably AWS", "esco_id": null, "label": "AWS", "importance": "nice"},
+    {"raw": "Familiarity with Git", "esco_id": null, "label": "Git", "importance": "nice"}
+  ],
+  "responsibilities": [
+    "Clean, explore and analyze large datasets using Python and SQL.",
+    "Build, evaluate and improve machine learning models.",
+    "Develop NLP solutions for Arabic and English customer reviews.",
+    "Design and analyze A/B tests.",
+    "Package models as APIs with the engineering team.",
+    "Build dashboards and present findings to non-technical stakeholders."
+  ]
+}
+
+
+
+================================================================================
+FILE: .\tests\fixtures\profile.json
+================================================================================
+
+{
+  "headline": "Junior Data Scientist",
+  "summary": "Computer science graduate who builds machine learning and NLP projects with Python.",
+  "experiences": [
+    {
+      "id": "exp1",
+      "title": "Data Science Intern",
+      "organization": "Fawry",
+      "start": "2025-07",
+      "end": "2025-09",
+      "bullets": [
+        {"id": "exp1_b1", "text": "Cleaned and analyzed 2 million payment transactions using Python, Pandas and SQL."},
+        {"id": "exp1_b2", "text": "Built a customer churn model with Scikit-learn that reached 0.81 F1 on the test set."},
+        {"id": "exp1_b3", "text": "Presented weekly findings to the product team using Power BI dashboards."}
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "id": "proj1",
+      "title": "Arabic Review Sentiment Classifier",
+      "organization": "Graduation project",
+      "start": null,
+      "end": null,
+      "bullets": [
+        {"id": "proj1_b1", "text": "Fine-tuned a BERT model in PyTorch on 40,000 Arabic product reviews, reaching 88% accuracy."},
+        {"id": "proj1_b2", "text": "Served the model as a REST API with FastAPI."}
+      ]
+    },
+    {
+      "id": "proj2",
+      "title": "Movie Recommender",
+      "organization": "Personal project",
+      "start": null,
+      "end": null,
+      "bullets": [
+        {"id": "proj2_b1", "text": "Built a collaborative filtering recommender with Python and Scikit-learn."}
+      ]
+    }
+  ],
+  "education": [
+    {"id": "edu1", "degree": "B.Sc. Computer Science", "institution": "Cairo University", "start": "2021", "end": "2025"}
+  ],
+  "skills": [
+    {"raw": "Python", "esco_id": null, "label": "Python", "evidence_ids": ["exp1_b1", "proj2_b1"]},
+    {"raw": "SQL", "esco_id": null, "label": "SQL", "evidence_ids": ["exp1_b1"]},
+    {"raw": "Pandas", "esco_id": null, "label": "Pandas", "evidence_ids": ["exp1_b1"]},
+    {"raw": "Scikit-learn", "esco_id": null, "label": "Scikit-learn", "evidence_ids": ["exp1_b2", "proj2_b1"]},
+    {"raw": "PyTorch", "esco_id": null, "label": "PyTorch", "evidence_ids": ["proj1_b1"]},
+    {"raw": "BERT", "esco_id": null, "label": "BERT", "evidence_ids": ["proj1_b1"]},
+    {"raw": "FastAPI", "esco_id": null, "label": "FastAPI", "evidence_ids": ["proj1_b2"]},
+    {"raw": "Power BI", "esco_id": null, "label": "Power BI", "evidence_ids": ["exp1_b3"]},
+    {"raw": "Git", "esco_id": null, "label": "Git", "evidence_ids": []}
+  ],
+  "certifications": [],
+  "parse_confidence": 0.92
+}
+
+
+
+================================================================================
+FILE: .\tools\__init__.py
+================================================================================
+
+
+
+
+================================================================================
+FILE: .\tools\document_parser.py
+================================================================================
+
+"""
+document_parser.py
+
+Reads the CV and the job description from files and returns plain text.
+
+This file only READS. It does not decide if the text is good or bad.
+That is the job of agents/supervisor/checks.py.
+"""
+
+from pathlib import Path
+
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
+
+
+def load_cv(cv_path: str | Path) -> str:
+    """Read a PDF CV and return its text, page by page."""
+    cv_path = Path(cv_path)
+
+    # 1) The file must exist
+    if not cv_path.exists():
+        raise FileNotFoundError(f"CV file not found: {cv_path}")
+
+    # 2) Only PDF for now (DOCX can be added later)
+    if cv_path.suffix.lower() != ".pdf":
+        raise ValueError(f"Only PDF CVs are supported for now, got: '{cv_path.suffix}'")
+
+    # 3) Open the PDF (a broken file raises PdfReadError)
+    try:
+        reader = PdfReader(cv_path)
+    except PdfReadError as error:
+        raise ValueError(f"Could not open the PDF, the file may be broken: {cv_path}") from error
+
+    # 4) Extract the text of every page
+    extracted_text = ""
+    for page_num, page in enumerate(reader.pages, start=1):
+        text = page.extract_text()
+        if text:
+            extracted_text += f"--- Page {page_num} ---\n" + text + "\n"
+
+    # If the PDF is a scanned image, extracted_text will be empty.
+    # We do NOT raise here: checks.py will notice it and ask the user.
+    return extracted_text
+
+
+def load_job(job_path: str | Path) -> str:
+    """Read the job description from a .txt file."""
+    job_path = Path(job_path)
+
+    if not job_path.exists():
+        raise FileNotFoundError(f"Job file not found: {job_path}")
+
+    if job_path.suffix.lower() != ".txt":
+        raise ValueError(f"The job description must be a .txt file, got: '{job_path.suffix}'")
+
+    return job_path.read_text(encoding="utf-8")
+
+
+if __name__ == "__main__":
+    # Quick manual test. Run it from the project root:
+    #   uv run python -m careercrew.tools.document_parser
+    cv_text = load_cv("data/samples/synthetic_cv_01.pdf")
+    job_text = load_job("data/samples/job_01.txt")
+
+    print(cv_text[:500])
+    print("-" * 40)
+    print(job_text[:500])
+
+
+================================================================================
+FILE: .\ui\.gitkeep
+================================================================================
+
+
+
